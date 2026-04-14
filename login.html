@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>INHERENT Admin · Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="min-h-screen bg-gray-50 flex items-center justify-center">
+
+    <div class="w-full max-w-sm">
+
+        <!-- 카드 -->
+        <div class="bg-white px-12 py-14 rounded-3xl shadow-2xl border border-gray-100">
+
+            <!-- 로고 -->
+            <div class="text-center mb-10">
+                <h1 class="text-3xl font-black tracking-[0.3em] text-black uppercase">INHERENT</h1>
+                <p class="text-[10px] text-gray-400 mt-2 uppercase tracking-widest font-bold">Admin · Inventory Management</p>
+            </div>
+
+            <!-- 에러 메시지 -->
+            <div id="error-msg" class="hidden bg-red-50 border border-red-200 text-red-600 text-xs font-bold p-3 rounded-xl mb-6 text-center"></div>
+
+            <!-- 입력 폼 -->
+            <div class="space-y-6">
+                <div>
+                    <label class="info-label">ID</label>
+                    <input type="text" id="login-id" class="info-input text-sm"
+                        placeholder="아이디를 입력하세요"
+                        autocomplete="username">
+                </div>
+                <div>
+                    <label class="info-label">Password</label>
+                    <input type="password" id="login-pw" class="info-input text-sm"
+                        placeholder="비밀번호를 입력하세요"
+                        autocomplete="current-password">
+                </div>
+
+                <button id="login-btn" onclick="doLogin()"
+                    class="w-full bg-indigo-600 text-white py-4 rounded-full font-black text-sm
+                           hover:bg-indigo-700 active:scale-95 transition-all
+                           uppercase tracking-widest mt-2 disabled:opacity-50">
+                    로그인
+                </button>
+            </div>
+        </div>
+
+        <!-- 주문폼 링크 -->
+        <p class="text-center text-xs text-gray-400 mt-6 font-bold">
+            <a href="index.html" class="hover:text-indigo-500 transition">← 주문 폼으로 돌아가기</a>
+        </p>
+    </div>
+
+    <script>
+        // 이미 로그인된 경우 admin.html로 바로 이동
+        if (localStorage.getItem('inherent_auth') === '1') {
+            window.location.href = 'admin.html';
+        }
+
+        // Enter 키로 로그인
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Enter') doLogin();
+        });
+
+        function doLogin() {
+            const id    = document.getElementById('login-id').value.trim();
+            const pw    = document.getElementById('login-pw').value.trim();
+            const errEl = document.getElementById('error-msg');
+
+            errEl.classList.add('hidden');
+
+            if (!id || !pw) {
+                errEl.textContent = 'ID와 비밀번호를 입력해주세요.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            if (id === 'inherent' && pw === 'inherent') {
+                localStorage.setItem('inherent_auth', '1');
+                window.location.href = 'admin.html';
+            } else {
+                errEl.textContent = 'ID 또는 비밀번호가 올바르지 않습니다.';
+                errEl.classList.remove('hidden');
+                document.getElementById('login-pw').value = '';
+                document.getElementById('login-pw').focus();
+            }
+        }
+    </script>
+</body>
+</html>

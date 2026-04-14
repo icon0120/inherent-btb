@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>INHERENT Admin · 재고 관리</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="css/styles.css">
+    <style>
+        /* 색상 토글 버튼 */
+        .color-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 8px 6px;
+            border-radius: 10px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.15s;
+            min-width: 64px;
+            background: #f9fafb;
+        }
+        .color-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+
+        /* 재고있음 */
+        .color-btn.in-stock {
+            border-color: #d1fae5;
+            background: #f0fdf4;
+        }
+        .color-btn.in-stock .status-label {
+            color: #16a34a;
+            font-size: 8px;
+            font-weight: 900;
+            letter-spacing: 0.05em;
+        }
+        .color-btn.in-stock .color-name { color: #111827; }
+
+        /* 품절 */
+        .color-btn.sold-out {
+            border-color: #fecaca;
+            background: #fff5f5;
+            opacity: 0.75;
+        }
+        .color-btn.sold-out .status-label {
+            color: #dc2626;
+            font-size: 8px;
+            font-weight: 900;
+            letter-spacing: 0.05em;
+        }
+        .color-btn.sold-out .color-name {
+            color: #9ca3af;
+            text-decoration: line-through;
+        }
+        .color-btn.sold-out .swatch { opacity: 0.4; }
+
+        .swatch {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+        .color-name { font-size: 9px; font-weight: 700; }
+
+        /* 저장 알림 토스트 */
+        #toast {
+            position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%);
+            padding: 12px 28px; border-radius: 999px; font-size: 13px; font-weight: 800;
+            display: none; z-index: 9999; transition: opacity 0.3s;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+        }
+        #toast.success { background: #22c55e; color: white; }
+        #toast.error   { background: #ef4444; color: white; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+    <!-- ── 상단 고정 바 ───────────────────────────────────────── -->
+    <div class="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
+        <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div>
+                <h1 class="text-xl font-black tracking-widest uppercase text-black">INHERENT</h1>
+                <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">재고 관리 Admin</p>
+            </div>
+            <div class="flex items-center gap-4">
+                <!-- 변경사항 표시 -->
+                <span id="change-badge" class="hidden bg-amber-100 text-amber-700 text-xs font-black px-3 py-1 rounded-full">
+                    저장되지 않은 변경사항
+                </span>
+                <!-- 저장 버튼 -->
+                <button onclick="saveInventory()" id="save-btn"
+                    class="bg-indigo-600 text-white px-8 py-3 rounded-full font-black text-sm
+                           hover:bg-indigo-700 active:scale-95 transition-all uppercase tracking-widest shadow-md">
+                    저장하기
+                </button>
+                <!-- 주문폼 링크 -->
+                <a href="index.html"
+                    class="text-gray-500 hover:text-indigo-600 font-bold text-xs uppercase tracking-widest transition">
+                    주문 폼 →
+                </a>
+                <!-- 로그아웃 -->
+                <button onclick="doLogout()"
+                    class="text-gray-400 hover:text-red-500 font-bold text-xs uppercase tracking-widest transition">
+                    로그아웃
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── 안내 문구 ──────────────────────────────────────────── -->
+    <div class="max-w-6xl mx-auto px-6 pt-8 pb-4">
+        <p class="text-xs text-gray-400 font-bold">
+            색상 버튼을 클릭하여 <span class="text-green-600">재고있음</span> / <span class="text-red-500">SOLD OUT</span> 을 전환하세요.
+            변경 후 반드시 <strong class="text-indigo-600">저장하기</strong>를 눌러야 반영됩니다.
+        </p>
+    </div>
+
+    <!-- ── 제품 목록 ──────────────────────────────────────────── -->
+    <div id="product-list" class="max-w-6xl mx-auto px-6 pb-20 space-y-3">
+        <!-- JS로 렌더링 -->
+        <div class="text-center py-20 text-gray-400 font-bold text-sm" id="loading-msg">
+            재고 정보를 불러오는 중...
+        </div>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toast"></div>
+
+    <!-- data.js 로드 (products, colorPalette 사용) -->
+    <script src="js/data.js"></script>
+
+    <script>
+        // ── 상태 ──────────────────────────────────────────────────
+        let localSoldOut = {}; // { "제품명": ["색상1", "색상2"] }
+        let hasChanges   = false;
+
+        // ── 인증 확인 ─────────────────────────────────────────────
+        if (localStorage.getItem('inherent_auth') !== '1') {
+            window.location.href = 'login.html';
+        } else {
+            initPage();
+        }
+
+        // ── 초기화 ────────────────────────────────────────────────
+        function initPage() {
+            try {
+                const stored = localStorage.getItem('inherent_inventory');
+                const data   = stored ? JSON.parse(stored) : {};
+
+                // 저장된 데이터가 있으면 사용, 없으면 data.js soldOutItems 기본값
+                if (data && Object.keys(data).length > 0) {
+                    localSoldOut = JSON.parse(JSON.stringify(data));
+                } else {
+                    localSoldOut = JSON.parse(JSON.stringify(soldOutItems));
+                }
+            } catch (e) {
+                localSoldOut = JSON.parse(JSON.stringify(soldOutItems));
+            }
+
+            renderProducts();
+        }
+
+        // ── 제품 목록 렌더링 ─────────────────────────────────────
+        function renderProducts() {
+            const container = document.getElementById('product-list');
+            document.getElementById('loading-msg')?.remove();
+
+            let currentCat = '';
+
+            products.forEach(p => {
+                // 카테고리 헤더
+                if (currentCat !== p.cat) {
+                    currentCat = p.cat;
+                    const catEl = document.createElement('div');
+                    catEl.className = 'mt-8 mb-2';
+                    catEl.innerHTML = `<h2 class="text-[11px] font-black text-gray-400 uppercase tracking-[0.25em] border-b border-gray-200 pb-2">${p.cat}</h2>`;
+                    container.appendChild(catEl);
+                }
+
+                // 제품 카드
+                const card = document.createElement('div');
+                card.className = 'bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-start gap-5';
+
+                // 이미지
+                const img = document.createElement('img');
+                img.src       = p.img;
+                img.className = 'w-16 h-16 object-contain rounded-xl border border-gray-100 flex-shrink-0';
+
+                // 내용
+                const body = document.createElement('div');
+                body.className = 'flex-1 min-w-0';
+
+                // 제품명
+                const nameEl = document.createElement('p');
+                nameEl.className   = 'font-black text-[13px] text-gray-900 mb-1';
+                nameEl.textContent = p.name;
+
+                // 가격/HS
+                const meta = document.createElement('p');
+                meta.className   = 'text-[10px] text-gray-400 font-bold mb-3';
+                meta.textContent = `$ ${p.price.toFixed(2)}  ·  HS: ${p.hs}`;
+
+                // 색상 버튼 영역
+                const colorsWrap = document.createElement('div');
+                colorsWrap.className = 'flex flex-wrap gap-2';
+
+                p.opts.forEach(colorName => {
+                    colorsWrap.appendChild(makeColorBtn(p.name, colorName));
+                });
+
+                body.appendChild(nameEl);
+                body.appendChild(meta);
+                body.appendChild(colorsWrap);
+
+                card.appendChild(img);
+                card.appendChild(body);
+                container.appendChild(card);
+            });
+        }
+
+        // ── 색상 토글 버튼 생성 ───────────────────────────────────
+        function makeColorBtn(productName, colorName) {
+            const btn = document.createElement('button');
+            const isSoldOut = isSoldOutNow(productName, colorName);
+
+            btn.className   = `color-btn ${isSoldOut ? 'sold-out' : 'in-stock'}`;
+            btn.dataset.product = productName;
+            btn.dataset.color   = colorName;
+            btn.title           = `${productName} - ${colorName}`;
+            btn.innerHTML       = buildBtnHTML(colorName, isSoldOut);
+
+            btn.addEventListener('click', () => toggleSoldOut(productName, colorName, btn));
+            return btn;
+        }
+
+        function buildBtnHTML(colorName, isSoldOut) {
+            const cssClass = colorPalette[colorName] || 'c-white';
+            return `
+                <div class="swatch ${cssClass}"></div>
+                <span class="color-name">${colorName}</span>
+                <span class="status-label">${isSoldOut ? 'SOLD OUT' : 'IN STOCK'}</span>
+            `;
+        }
+
+        // ── Sold-out 상태 확인 ────────────────────────────────────
+        function isSoldOutNow(productName, colorName) {
+            return !!(localSoldOut[productName] && localSoldOut[productName].includes(colorName));
+        }
+
+        // ── 토글 ──────────────────────────────────────────────────
+        function toggleSoldOut(productName, colorName, btn) {
+            if (!localSoldOut[productName]) localSoldOut[productName] = [];
+
+            const idx = localSoldOut[productName].indexOf(colorName);
+            if (idx > -1) {
+                // IN STOCK 으로 전환
+                localSoldOut[productName].splice(idx, 1);
+                if (localSoldOut[productName].length === 0) delete localSoldOut[productName];
+                btn.className = 'color-btn in-stock';
+                btn.innerHTML = buildBtnHTML(colorName, false);
+            } else {
+                // SOLD OUT 으로 전환
+                localSoldOut[productName].push(colorName);
+                btn.className = 'color-btn sold-out';
+                btn.innerHTML = buildBtnHTML(colorName, true);
+            }
+
+            // 변경사항 배지 표시
+            setHasChanges(true);
+        }
+
+        // ── 변경사항 표시 ─────────────────────────────────────────
+        function setHasChanges(val) {
+            hasChanges = val;
+            const badge = document.getElementById('change-badge');
+            val ? badge.classList.remove('hidden') : badge.classList.add('hidden');
+        }
+
+        // ── 저장 ──────────────────────────────────────────────────
+        function saveInventory() {
+            const btn = document.getElementById('save-btn');
+            btn.textContent = '저장 중...';
+            btn.disabled    = true;
+
+            try {
+                localStorage.setItem('inherent_inventory', JSON.stringify(localSoldOut));
+                showToast('저장되었습니다!', 'success');
+                setHasChanges(false);
+            } catch (e) {
+                showToast('저장에 실패했습니다.', 'error');
+            } finally {
+                btn.textContent = '저장하기';
+                btn.disabled    = false;
+            }
+        }
+
+        // ── 로그아웃 ──────────────────────────────────────────────
+        function doLogout() {
+            if (hasChanges && !confirm('저장되지 않은 변경사항이 있습니다. 그래도 로그아웃하시겠습니까?')) return;
+            localStorage.removeItem('inherent_auth');
+            window.location.href = 'login.html';
+        }
+
+        // ── 페이지 떠날 때 경고 ───────────────────────────────────
+        window.addEventListener('beforeunload', e => {
+            if (hasChanges) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        // ── 토스트 알림 ───────────────────────────────────────────
+        function showToast(msg, type = 'success') {
+            const el = document.getElementById('toast');
+            el.textContent  = msg;
+            el.className    = type;
+            el.style.display = 'block';
+            el.style.opacity = '1';
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => { el.style.display = 'none'; }, 300);
+            }, 2500);
+        }
+    </script>
+</body>
+</html>
